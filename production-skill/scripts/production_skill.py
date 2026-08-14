@@ -32,13 +32,13 @@ def connect(path: Path) -> sqlite3.Connection:
           idempotency_key TEXT PRIMARY KEY,
           payload_hash TEXT NOT NULL,
           status TEXT NOT NULL,
-          owner_token TEXT NOT NULL,
+          owner_id TEXT NOT NULL,
           result_json TEXT,
           updated_at REAL NOT NULL
         );
         CREATE TABLE IF NOT EXISTS resource_locks (
           resource TEXT PRIMARY KEY,
-          owner_token TEXT NOT NULL,
+          owner_id TEXT NOT NULL,
           expires_at REAL NOT NULL,
           fence INTEGER NOT NULL
         );
@@ -102,7 +102,7 @@ def claim_run(db: sqlite3.Connection, key: str, payload_hash: str, owner: str, n
             db.execute("ROLLBACK")
             return "in_progress", None
         db.execute(
-            "UPDATE runs SET status='processing', owner_token=?, updated_at=? WHERE idempotency_key=?",
+            "UPDATE runs SET status='processing', owner_id=?, updated_at=? WHERE idempotency_key=?",
             (owner, now, key),
         )
         db.execute("COMMIT")
@@ -126,8 +126,8 @@ def acquire_lock(db: sqlite3.Connection, resource: str, owner: str, lease_second
             (resource, fence),
         )
         db.execute(
-            "INSERT INTO resource_locks(resource,owner_token,expires_at,fence) VALUES(?,?,?,?) "
-            "ON CONFLICT(resource) DO UPDATE SET owner_token=excluded.owner_token, expires_at=excluded.expires_at, fence=excluded.fence",
+            "INSERT INTO resource_locks(resource,owner_id,expires_at,fence) VALUES(?,?,?,?) "
+            "ON CONFLICT(resource) DO UPDATE SET owner_id=excluded.owner_id, expires_at=excluded.expires_at, fence=excluded.fence",
             (resource, owner, now + lease_seconds, fence),
         )
         db.execute("COMMIT")
@@ -138,7 +138,7 @@ def acquire_lock(db: sqlite3.Connection, resource: str, owner: str, lease_second
 
 
 def release_lock(db: sqlite3.Connection, resource: str, owner: str) -> bool:
-    result = db.execute("DELETE FROM resource_locks WHERE resource=? AND owner_token=?", (resource, owner))
+    result = db.execute("DELETE FROM resource_locks WHERE resource=? AND owner_id=?", (resource, owner))
     return result.rowcount == 1
 
 
@@ -278,7 +278,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 def inspect(args: argparse.Namespace) -> dict[str, Any]:
     db = connect(Path(args.db))
     result = {
-        "runs": [dict(row) for row in db.execute("SELECT idempotency_key,payload_hash,status,owner_token,updated_at FROM runs ORDER BY idempotency_key")],
+        "runs": [dict(row) for row in db.execute("SELECT idempotency_key,payload_hash,status,owner_id,updated_at FROM runs ORDER BY idempotency_key")],
         "locks": [dict(row) for row in db.execute("SELECT * FROM resource_locks ORDER BY resource")],
         "breaker": [dict(row) for row in db.execute("SELECT * FROM breaker ORDER BY endpoint")],
         "effects": [dict(row) for row in db.execute("SELECT * FROM effects ORDER BY effect_id")],
